@@ -17,7 +17,11 @@ from utils.utils import adaptive_instance_normalization, calc_mean_std
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'supersecretkey'
-app.config['UPLOAD_FOLDER'] = 'static/uploads'
+app.config['UPLOAD_FOLDER'] = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    'static',
+    'uploads'
+)
 app.config['ALLOWED_EXTENSIONS'] = {'png', 'jpg', 'jpeg'}
 Bootstrap(app)
 
@@ -31,11 +35,26 @@ class UploadForm(FlaskForm):
     alpha = FloatField('Alpha', default=1.0)
     submit = SubmitField('Transfer Style')
 
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 device = torch.device("cpu")
 
-encoder = VGGEncoder('vgg_normalised.pth').to(device)
+torch.set_num_threads(1)
+
+encoder_path = os.path.join(BASE_DIR, "vgg_normalised.pth")
+
+decoder_path = os.path.join(
+    BASE_DIR, "experiment", "experiment1", "decoder_10.pth"
+)
+
+encoder = VGGEncoder(encoder_path).to(device)
 decoder = Decoder().to(device)
-decoder.load_state_dict(torch.load('experiment\experiment1\decoder_10.pth', map_location=device))
+
+decoder.load_state_dict(
+    torch.load(decoder_path, map_location=device, weights_only=True)
+)
+
 encoder.eval()
 decoder.eval()
 
@@ -43,26 +62,30 @@ def allowed_file(filename):
     return '.' in filename and \
            filename.rsplit('.', 1)[1].lower() in app.config['ALLOWED_EXTENSIONS']
 
+
 def style_transfer(content_image, style_image, encoder, decoder, alpha, device):
+
     transform = transforms.Compose([
-        transforms.Resize(256,256),
+        transforms.Resize((256, 256)),
         transforms.ToTensor()
     ])
-    content_image = content_transform(content_image).unsqueeze(0).to(device)
-    style_image = style_transform(style_image).unsqueeze(0).to(device)
 
-    with torch.no_grad():
+    content_image = transform(content_image).unsqueeze(0).to(device)
+    style_image = transform(style_image).unsqueeze(0).to(device)
+
+    with torch.inference_mode():
         content_feats = encoder(content_image, is_test=True)
         style_feats = encoder(style_image, is_test=True)
 
-        stylized_feats = adaptive_instance_normalization(content_feats, style_feats)
+        stylized_feats = adaptive_instance_normalization(
+            content_feats, style_feats
+        )
 
         stylized_feats = alpha * stylized_feats + (1 - alpha) * content_feats
 
         stylized_image = decoder(stylized_feats)
 
     return stylized_image
-
 
 def save_image(image, path):
     image = image.cpu().clone()
@@ -106,7 +129,7 @@ def index():
                 content_image = Image.open(content_path).convert('RGB')
                 style_image = Image.open(style_path).convert('RGB')
 
-                alpha = float(form.alpha.data)
+                alpha = max(0.0, min(1.0, float(form.alpha.data)))
                 stylized_image = style_transfer(content_image, style_image, encoder, decoder, alpha, device)
 
                 result_filename = 'stylized_' + content_filename
@@ -137,11 +160,5 @@ def send_example(filename):
 
 
 if __name__ == '__main__':
-    from werkzeug.serving import run_simple
-    run_simple('localhost', 5000, app, use_reloader=True, use_debugger=True)
-
-
-
-
-
+    app.run(host='0.0.0.0', port=5000, debug=False)
 
