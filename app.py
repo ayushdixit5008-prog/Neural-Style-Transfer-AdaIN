@@ -44,12 +44,7 @@ def allowed_file(filename):
            filename.rsplit('.', 1)[1].lower() in app.config['ALLOWED_EXTENSIONS']
 
 def style_transfer(content_image, style_image, encoder, decoder, alpha, device):
-    content_transform = transforms.Compose([
-        transforms.Resize(256),
-        transforms.ToTensor()
-    ])
-
-    style_transform = transforms.Compose([
+    transform = transforms.Compose([
         transforms.Resize(256),
         transforms.ToTensor()
     ])
